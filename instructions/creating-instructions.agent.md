@@ -1,0 +1,8 @@
+- Create platform-agnostic instruction files in `./instructions/` with the `.agent.md` extension and a verb-first, hyphen-separated filename.
+- Keep each instruction focused on one workflow; use concise, actionable bullets.
+- Add every instruction to `./instructions/main.agent.md` with a one-line description and `Keywords` that match likely user requests.
+- Keep `main.agent.md` as the routing catalog; link to detailed instructions instead of duplicating their content.
+- Keep IDE-specific setup in thin wrappers that point to the catalog or relevant instruction.
+- For GitHub Copilot, configure `.github/copilot-instructions.md` to load `./instructions/main.agent.md` completely on every prompt.
+- When changing the instruction structure, verify that links resolve and the IDE entry point routes to the catalog.
+- Read an existing instruction before changing it; preserve useful guidance and make targeted edits.
