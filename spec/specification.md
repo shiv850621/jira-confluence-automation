@@ -16,6 +16,79 @@ Standard Time (IST, UTC+05:30). It combines delivery progress, upcoming work,
 risks and blockers, operational measures for incidents and service requests,
 stakeholder decisions or asks, and relevant Confluence context.
 
+## Target application scope and precedence
+
+The approved implementation direction is the React 18/Vite frontend,
+Node.js/Express backend, and PostgreSQL 15 database described in
+`spec/constitution.md`. The React UI, application API, database persistence,
+and integration work in sections 10–12 are in scope for the target
+application. The existing Python CLI and macOS LaunchAgent are the legacy
+baseline and may be used as behavioral reference or for comparison during
+migration; they are not the target architecture.
+
+`project_spec.md` records product decisions and remains authoritative where
+behavior is not elaborated here. This file defines the target application's
+user scenarios, API, UI, persistence, acceptance criteria, and implementation
+constraints. The constitution governs cross-cutting architecture and
+engineering principles. If either source conflicts, record and resolve the
+decision before implementation rather than silently choosing one.
+
+The following clarified requirements apply to the target application:
+
+- The reporting period is the previous complete Monday-to-Monday interval in
+  `Asia/Kolkata` (Monday 00:00 inclusive to the next Monday 00:00 exclusive).
+  The scheduled wall-clock time is Monday 09:00 `Asia/Kolkata`, not 09:00 UTC.
+- Jira and Confluence are required sources. A successful Confluence query
+  returning no eligible pages is a valid empty result. Source outage,
+  authentication failure, or permission failure fails the report run. An
+  individual page that cannot be read after a successful listing may be
+  skipped only when the report records the omission as a limitation.
+- A generated `.eml` is a normal email message with `To`, `Subject`, and MIME
+  headers, with no attachments; “email-body-only” means the report is its only
+  content. The subject is `Weekly status report — MCDIFMS — YYYY-MM-DD` using
+  the report date. The application never sends email or opens a mail client.
+- Define the scheduled date/window in `Asia/Kolkata`, independently of the
+  server machine's display timezone. The scheduling/deployment mechanism,
+  missed-run policy, and service startup dependencies must be decided in the
+  implementation plan.
+- Weekly completion and creation counts use the report interval `[start,end)`.
+  The report must distinguish current values observed at generation time from
+  true historical state at the reporting cutoff. Do not label present-day
+  status as a historical snapshot; only claim historical state where a
+  verified source supports it.
+- Define current open as a Jira status category other than `done`; for
+  cutoff-snapshot metrics, overdue means an open issue due strictly before
+  the reporting-window cutoff date in IST, and due soon means an open issue
+  due from the cutoff date through six calendar days later, inclusive. Age is
+  measured from creation date to the relevant metric as-of date (the cutoff
+  for snapshot metrics), using buckets 0–7, 8–30, 31–90, and 91+ calendar
+  days unless stakeholders approve different buckets. If the source cannot
+  establish cutoff state, label current-state values with their retrieval
+  time and do not claim they are cutoff snapshots.
+- Operational incident/service-request measures require confirmed issue-type
+  mappings. SLA values require verified source fields/endpoints and agreed
+  calculation rules. Until confirmed, report those measures as unavailable,
+  not guessed.
+- Risk highlights must name their deterministic evidence. Do not present
+  Green/Amber/Red as authoritative, infer threatened commitments, or infer
+  milestone risk until stakeholders approve measurable rules. Missing required
+  inputs must be visible and prevent a misleading Green assessment.
+- Order Confluence pages by last-updated time descending, include at most five,
+  remove markup, normalize whitespace, and cap excerpts at 300 characters
+  with an ellipsis if truncated. A successful empty listing is valid;
+  inaccessible individual pages are recorded as limitations.
+- The target application must protect credentials server-side, use
+  environment-specific configuration, avoid persisting raw issue histories
+  or unnecessary personal data, and keep integrations read-only. Secrets must
+  never appear in browser responses, logs, reports, or source control.
+- Define report retention, deletion, backups, exact API authentication, and
+  localhost-only versus remote deployment before production exposure. Do not
+  expose the application without an approved access-control design.
+- The current Python project may remain operational during migration. The
+  implementation plan must specify how scheduling and local artifacts are
+  transitioned; do not install two active generators for the same reporting
+  window without an explicit cutover plan.
+
 ## 2. Goals
 
 - Give the Delivery Manager a reliable, concise view of project delivery and
@@ -556,45 +629,38 @@ Sanitized source-fetch outcome for each run.
 - The report is a local review artifact; a human is responsible for sending
   it.
 - The target architecture in `spec/constitution.md` is React 18/Vite,
-  Node.js/Express, and PostgreSQL 15 via Docker. The current repository
-  implementation is Python. This specification defines product behavior and
-  does not claim the migration is complete; migration and execution/scheduling
-  architecture require a separate implementation plan.
-- Prefer the Python standard library in the current implementation unless API
-  needs justify a maintained dependency. Target-stack dependency versions must
-  be pinned when those applications are scaffolded, as required by the
-  constitution.
+  Node.js/Express, and PostgreSQL 15 via Docker. The existing Python
+  implementation is legacy. The migration is not complete until the target
+  application passes the acceptance criteria and an explicit cutover is
+  approved.
+- Exact Node.js, Express, Vite, Docker Compose, and PostgreSQL image patch
+  versions must be selected and pinned before scaffolding/deployment, as
+  required by the constitution.
 
 ## 14. Open questions and implementation gates
 
-Resolve these before relying on live report output or treating proposed
-policies as authoritative:
+Resolve these environment/source questions before relying on live report
+output or exposing the target application.
 
 1. What is the HTTPS Jira base URL for project `MCDIFMS`?
 2. What exact Jira issue type names represent incidents and service requests?
-3. Which Jira/Jira Service Management fields or endpoints provide reliable SLA
-   data, and what are the agreed targets and calculation rules?
-4. Which aging buckets should be used?
-5. Which priority mappings and blocker signals should be approved? What
-   qualifies as a threatened commitment for Red status?
-6. Which Confluence API version/endpoint applies, and does the configured
+3. Which Jira/Jira Service Management fields or endpoints provide reliable
+   SLA data? Until verified, SLA metrics remain unavailable.
+4. Which Confluence API version/endpoint applies, and does the configured
    identity have access to `MCDIFMSKB`?
-7. How should a scheduled run behave if the Mac was asleep or unavailable at
-   the scheduled time?
-8. Are local `.eml` and Markdown files the approved review workflow?
-9. How should execution and scheduling change when migrating from the current
-   Python implementation to the target React/Node/PostgreSQL architecture?
-10. What retention and deletion period is acceptable for stored reports,
-    excerpts, and highlighted owner data?
-11. Is a localhost-only single-user UI sufficient, or are authentication and
-    multi-user access required?
+5. What authentication/access-control model is required before any
+   non-localhost deployment?
+6. What retention/deletion period applies to saved reports, owner names, and
+   Confluence excerpts?
+7. Which storage location is authoritative for rendered artifacts: PostgreSQL
+   content, generated files, or both with a defined recovery process?
 
 ## 15. Review checklist
 
-- [ ] Confirm unresolved API, issue-type, SLA, aging, and policy mappings.
-- [ ] Confirm output/draft workflow and missed-schedule behavior.
+- [ ] Confirm the Jira URL, issue-type mappings, SLA availability, and
+      Confluence API/access before live generation.
 - [ ] Ensure examples use placeholder credentials only.
 - [ ] Ensure the implementation plan preserves read-only integrations and
       human-reviewed delivery.
-- [ ] Reconcile the current Python implementation with the target stack before
-      claiming the migration or deployment is complete.
+- [ ] Keep the legacy Python generator and the target application from
+      producing duplicate reports during migration/cutover.

@@ -1,8 +1,8 @@
 # Project Constitution
 
 - **Project:** Weekly Jira/Confluence Status Report Automation
-- **Version:** 1.1
-- **Status:** Ratified
+- **Version:** 1.3
+- **Status:** Target web-application direction selected; implementation pending
 
 ## Project identity
 
@@ -14,11 +14,11 @@
   rank or measure individual productivity.
 - **Product scope:** The canonical behavioral requirements, data sources,
   reporting window, schedule, and exclusions are defined in `project_spec.md`.
-- **Architecture status:** The stack below defines the intended target
-  architecture requested for this project. The existing Python report
-  generator is the current implementation; replacing or migrating it is a
-  planned architectural change, not an already completed migration. Keep
-  documentation clear about which implementation is currently runnable.
+- **Architecture status:** The selected target is React 18/Vite,
+  Node.js/Express, and PostgreSQL 15 via Docker. The existing Python command-
+  line report generator and macOS LaunchAgent are the legacy implementation;
+  migration and cutover are not yet complete. Keep documentation clear about
+  which implementation is currently runnable.
 
 This constitution governs product specifications, architecture,
 implementation, and review. Resolve conflicts with the project specification
@@ -44,7 +44,7 @@ explicitly before implementation; do not silently weaken requirements.
   tested, and reflected in manifests, lockfiles, and this constitution when
   they change a required major version.
 
-## 2. Folder structure and file organization
+## 2. Target folder structure and file organization
 
 Use a clear separation of frontend, backend, database, infrastructure, and
 specification concerns. The target repository layout is:
@@ -98,6 +98,10 @@ spec/
   across applications.
 
 ## 3. Coding standards
+
+The legacy Python implementation follows PEP 8, uses `snake_case` for
+functions/modules/variables and `PascalCase` for classes, and uses four-space
+indentation. The JavaScript conventions below apply to the target application.
 
 - Use JavaScript modules consistently unless a separately reviewed decision
   adopts TypeScript; do not mix module systems within an application.
