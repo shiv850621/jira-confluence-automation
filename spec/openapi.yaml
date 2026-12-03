@@ -1,0 +1,866 @@
+openapi: 3.1.0
+info:
+  title: Weekly Jira/Confluence Status Report API
+  version: 1.0.0
+  description: |
+    Same-origin application API for the local React/Express application.
+    This contract describes application endpoints only, not Atlassian APIs.
+    The application must not be exposed remotely until the access-control
+    decision in T-004 is implemented. Authentication and authorization are
+    intentionally unspecified here pending T-004.
+
+    Duplicate active-run and retry/idempotency behavior is pending T-007.
+    A 409 response is reserved for a conflict only after that policy is
+    approved; clients must not assume a retry is safe based only on a timeout.
+servers:
+  - url: /api/v1
+    description: Same-origin local application API
+tags:
+  - name: Health
+  - name: Configuration
+  - name: Report runs
+  - name: Reports
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Get application readiness
+      description: Returns application and database readiness only. Does not expose infrastructure details or secrets.
+      responses:
+        '200':
+          description: Application readiness state, including when a dependency is not ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: not_ready
+                database: unavailable
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /configuration/status:
+    get:
+      tags: [Configuration]
+      operationId: getConfigurationStatus
+      summary: Get redacted configuration and source readiness
+      description: |
+        Reports whether required configuration is present and whether safe
+        source validation has passed. Never returns token values, credentials,
+        authorization headers, or sensitive upstream response bodies.
+      responses:
+        '200':
+          description: Redacted configuration status. Missing configuration is represented in the response, not as an HTTP error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationStatus'
+              example:
+                jira:
+                  configured: false
+                  urlConfigured: false
+                  credentialsConfigured: false
+                  validationStatus: not_checked
+                  projectKey: MCDIFMS
+                  errors:
+                    - code: MISSING_CONFIGURATION
+                      message: Jira configuration is incomplete.
+                confluence:
+                  configured: false
+                  urlConfigured: false
+                  credentialsConfigured: false
+                  validationStatus: not_checked
+                  spaceKey: MCDIFMSKB
+                  errors: []
+                recipients:
+                  configured: true
+                  values:
+                    - shivendra_sisodia@epam.com
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /report-runs:
+    post:
+      tags: [Report runs]
+      operationId: createReportRun
+      summary: Submit an asynchronous report run
+      description: |
+        Submits a read-only report generation request. If weekStart is omitted,
+        the service selects the previous complete Monday-to-Monday reporting
+        interval in Asia/Kolkata. If provided, it must be a Monday identifying
+        a completed reporting week in that timezone. The interval start is
+        inclusive and its end is exclusive. This operation never sends email,
+        opens a mail client, or mutates Jira or Confluence.
+
+        Duplicate submission and idempotency behavior is pending T-007.
+        Authentication and authorization are pending T-004; remote exposure
+        is prohibited until those controls are decided and implemented.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReportRunRequest'
+            example:
+              weekStart: '2026-11-23'
+      responses:
+        '202':
+          description: Run accepted and queued for asynchronous processing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateReportRunResponse'
+              example:
+                runId: 7f8ad05d-e3ca-4b13-9a9e-390cf9131332
+                status: queued
+                reportingPeriod:
+                  start: '2026-11-23T00:00:00+05:30'
+                  end: '2026-11-30T00:00:00+05:30'
+                  timezone: Asia/Kolkata
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    get:
+      tags: [Report runs]
+      operationId: listReportRuns
+      summary: List recent report runs
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Recent run summaries, newest first; contains no issue-level source data.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunListResponse'
+              example:
+                items:
+                  - runId: 7f8ad05d-e3ca-4b13-9a9e-390cf9131332
+                    status: succeeded
+                    reportingPeriod:
+                      start: '2026-11-23T00:00:00+05:30'
+                      end: '2026-11-30T00:00:00+05:30'
+                      timezone: Asia/Kolkata
+                    createdAt: '2026-11-30T09:00:00+05:30'
+                    startedAt: '2026-11-30T09:00:01+05:30'
+                    completedAt: '2026-11-30T09:01:14+05:30'
+                    reportId: 0b9439c0-4461-40f8-814b-94dfef1f4965
+                limit: 20
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /report-runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [Report runs]
+      operationId: getReportRun
+      summary: Get report run status and sanitized outcome
+      responses:
+        '200':
+          description: Run status, reporting period, safe stage, source outcomes, and report reference when successful.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRun'
+              examples:
+                running:
+                  value:
+                    runId: 7f8ad05d-e3ca-4b13-9a9e-390cf9131332
+                    status: running
+                    stage: fetching_sources
+                    reportingPeriod:
+                      start: '2026-11-23T00:00:00+05:30'
+                      end: '2026-11-30T00:00:00+05:30'
+                      timezone: Asia/Kolkata
+                    createdAt: '2026-11-30T09:00:00+05:30'
+                    startedAt: '2026-11-30T09:00:01+05:30'
+                    completedAt: null
+                    sources: []
+                    error: null
+                    reportId: null
+                failed:
+                  value:
+                    runId: 7f8ad05d-e3ca-4b13-9a9e-390cf9131332
+                    status: failed
+                    stage: fetching_sources
+                    reportingPeriod:
+                      start: '2026-11-23T00:00:00+05:30'
+                      end: '2026-11-30T00:00:00+05:30'
+                      timezone: Asia/Kolkata
+                    createdAt: '2026-11-30T09:00:00+05:30'
+                    startedAt: '2026-11-30T09:00:01+05:30'
+                    completedAt: '2026-11-30T09:00:20+05:30'
+                    sources:
+                      - name: jira
+                        status: failed
+                        fetchedAt: null
+                        error:
+                          code: SOURCE_UNAVAILABLE
+                          message: A required data source could not be reached.
+                          source: jira
+                          requestId: opaque-correlation-id
+                    error:
+                      code: SOURCE_UNAVAILABLE
+                      message: A required data source could not be reached.
+                      source: jira
+                      requestId: opaque-correlation-id
+                    reportId: null
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports:
+    get:
+      tags: [Reports]
+      operationId: listReports
+      summary: List recent successful reports
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Recent report summaries, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportListResponse'
+              example:
+                items:
+                  - reportId: 0b9439c0-4461-40f8-814b-94dfef1f4965
+                    reportingPeriod:
+                      start: '2026-11-23T00:00:00+05:30'
+                      end: '2026-11-30T00:00:00+05:30'
+                      timezone: Asia/Kolkata
+                    generatedAt: '2026-11-30T09:01:12+05:30'
+                    assessmentStatus: partially_assessed
+                    executiveSummary: One required metric was unavailable.
+                limit: 20
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/{reportId}:
+    parameters:
+      - $ref: '#/components/parameters/ReportId'
+    get:
+      tags: [Reports]
+      operationId: getReport
+      summary: Get a report for human review
+      responses:
+        '200':
+          description: Report metadata, assessment completeness, metrics, evidence-based highlights, context, and limitations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+              example:
+                reportId: 0b9439c0-4461-40f8-814b-94dfef1f4965
+                reportingPeriod:
+                  start: '2026-11-23T00:00:00+05:30'
+                  end: '2026-11-30T00:00:00+05:30'
+                  timezone: Asia/Kolkata
+                generatedAt: '2026-11-30T09:01:12+05:30'
+                assessmentStatus: partially_assessed
+                projectKey: MCDIFMS
+                spaceKey: MCDIFMSKB
+                executiveSummary: One required metric was unavailable.
+                metrics:
+                  - key: open_backlog
+                    value: 12
+                    unit: issues
+                    availability: available
+                    definition: Open issue count at the reporting cutoff.
+                    asOfAt: '2026-11-30T00:00:00+05:30'
+                    limitation: null
+                highlights: []
+                contextPages: []
+                sources:
+                  - name: jira
+                    status: succeeded
+                    fetchedAt: '2026-11-30T09:00:20+05:30'
+                    error: null
+                  - name: confluence
+                    status: succeeded
+                    fetchedAt: '2026-11-30T09:00:28+05:30'
+                    error: null
+                recipients:
+                  - shivendra_sisodia@epam.com
+                limitations:
+                  - Historical status for one metric was unavailable.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/{reportId}/artifact:
+    parameters:
+      - $ref: '#/components/parameters/ReportId'
+    get:
+      tags: [Reports]
+      operationId: downloadReportArtifact
+      summary: Download a reviewable report artifact
+      description: Downloads a report file only; it never sends email or opens a mail client.
+      parameters:
+        - name: format
+          in: query
+          required: true
+          description: Artifact representation to download.
+          schema:
+            type: string
+            enum: [markdown, eml]
+      responses:
+        '200':
+          description: Markdown report or normal email-message draft.
+          headers:
+            Content-Disposition:
+              description: Attachment disposition with a safe generated filename.
+              schema:
+                type: string
+              example: attachment; filename="weekly-status-MCDIFMS-2026-11-30.md"
+          content:
+            text/markdown:
+              schema:
+                type: string
+                format: binary
+            message/rfc822:
+              description: Normal message with To, Subject, and MIME headers; no attachments. The report is the only message body.
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of newest records to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 7f8ad05d-e3ca-4b13-9a9e-390cf9131332
+    ReportId:
+      name: reportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0b9439c0-4461-40f8-814b-94dfef1f4965
+
+  responses:
+    InvalidRequest:
+      description: Request input is invalid. No run is created for an invalid submission.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: INVALID_REQUEST
+              message: weekStart must be a Monday in a completed reporting week.
+              source: null
+              requestId: opaque-correlation-id
+    NotFound:
+      description: The requested run or report does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: NOT_FOUND
+              message: The requested resource was not found.
+              source: null
+              requestId: opaque-correlation-id
+    Conflict:
+      description: Reserved for an approved duplicate-active-run conflict; exact behavior is pending T-007.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: CONFLICT
+              message: The request conflicts with an existing operation.
+              source: null
+              requestId: opaque-correlation-id
+    InternalError:
+      description: Unexpected server error. The response must not expose secrets or sensitive upstream response bodies.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: The request could not be completed.
+              source: null
+              requestId: opaque-correlation-id
+
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+        database:
+          type: string
+          enum: [available, unavailable]
+
+    ConfigurationStatus:
+      type: object
+      additionalProperties: false
+      required: [jira, confluence, recipients]
+      properties:
+        jira:
+          $ref: '#/components/schemas/SourceConfigurationStatus'
+        confluence:
+          $ref: '#/components/schemas/SourceConfigurationStatus'
+        recipients:
+          type: object
+          additionalProperties: false
+          required: [configured, values]
+          properties:
+            configured:
+              type: boolean
+            values:
+              type: array
+              items:
+                type: string
+                format: email
+
+    SourceConfigurationStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - configured
+        - urlConfigured
+        - credentialsConfigured
+        - validationStatus
+        - errors
+      properties:
+        configured:
+          type: boolean
+        urlConfigured:
+          type: boolean
+        credentialsConfigured:
+          type: boolean
+          description: Boolean only; credential values are never returned.
+        validationStatus:
+          type: string
+          enum: [not_checked, passed, failed]
+        projectKey:
+          type: string
+          description: Present for Jira configuration.
+        spaceKey:
+          type: string
+          description: Present for Confluence configuration.
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationIssue'
+
+    ConfigurationIssue:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          minLength: 1
+
+    CreateReportRunRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        weekStart:
+          type: string
+          format: date
+          description: Optional Monday in Asia/Kolkata for a completed reporting week. Weekday/completion rules are validated by the service.
+      example:
+        weekStart: '2026-11-23'
+
+    CreateReportRunResponse:
+      type: object
+      additionalProperties: false
+      required: [runId, status, reportingPeriod]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        reportingPeriod:
+          $ref: '#/components/schemas/ReportingPeriod'
+
+    ReportRunListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, limit]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportRunSummary'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+
+    ReportRunSummary:
+      type: object
+      additionalProperties: false
+      required: [runId, status, reportingPeriod, createdAt]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        reportingPeriod:
+          $ref: '#/components/schemas/ReportingPeriod'
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        reportId:
+          type: [string, 'null']
+          format: uuid
+
+    ReportRun:
+      type: object
+      additionalProperties: false
+      required:
+        - runId
+        - status
+        - reportingPeriod
+        - createdAt
+        - stage
+        - sources
+        - error
+      properties:
+        runId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        reportingPeriod:
+          $ref: '#/components/schemas/ReportingPeriod'
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        reportId:
+          type: [string, 'null']
+          format: uuid
+        stage:
+          type: [string, 'null']
+          description: Safe, non-sensitive progress stage; null when no stage applies.
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceOutcome'
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/ApiError'
+            - type: 'null'
+
+    ReportListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, limit]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportSummary'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+
+    ReportSummary:
+      type: object
+      additionalProperties: false
+      required: [reportId, reportingPeriod, generatedAt, assessmentStatus, executiveSummary]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        reportingPeriod:
+          $ref: '#/components/schemas/ReportingPeriod'
+        generatedAt:
+          type: string
+          format: date-time
+        assessmentStatus:
+          $ref: '#/components/schemas/AssessmentStatus'
+        executiveSummary:
+          type: string
+
+    Report:
+      type: object
+      additionalProperties: false
+      required:
+        - reportId
+        - reportingPeriod
+        - generatedAt
+        - assessmentStatus
+        - executiveSummary
+        - projectKey
+        - spaceKey
+        - metrics
+        - highlights
+        - contextPages
+        - sources
+        - recipients
+        - limitations
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        reportingPeriod:
+          $ref: '#/components/schemas/ReportingPeriod'
+        generatedAt:
+          type: string
+          format: date-time
+        assessmentStatus:
+          $ref: '#/components/schemas/AssessmentStatus'
+        executiveSummary:
+          type: string
+        projectKey:
+          type: string
+        spaceKey:
+          type: string
+        markdownContent:
+          type: string
+          description: Rendered report content for review.
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportMetric'
+        highlights:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportHighlight'
+        contextPages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContextPage'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceOutcome'
+        recipients:
+          type: array
+          items:
+            type: string
+            format: email
+        limitations:
+          type: array
+          items:
+            type: string
+
+    ReportMetric:
+      type: object
+      additionalProperties: false
+      required: [key, value, availability, definition, asOfAt, limitation]
+      properties:
+        key:
+          type: string
+          minLength: 1
+        value:
+          description: Aggregate numeric scalar, bucket counts, or null when unavailable or not applicable.
+          oneOf:
+            - type: number
+            - type: object
+              additionalProperties:
+                type: integer
+                minimum: 0
+            - type: 'null'
+        unit:
+          type: [string, 'null']
+        availability:
+          $ref: '#/components/schemas/MetricAvailability'
+        definition:
+          type: string
+        asOfAt:
+          type: [string, 'null']
+          format: date-time
+          description: Required for an available point-in-time value; null for interval aggregates or unavailable values.
+        limitation:
+          type: [string, 'null']
+
+    ReportHighlight:
+      type: object
+      additionalProperties: false
+      required: [issueKey, summary, issueUrl, category, triggerRule]
+      properties:
+        issueKey:
+          type: string
+        summary:
+          type: string
+        ownerDisplayName:
+          type: [string, 'null']
+        issueUrl:
+          type: string
+          format: uri
+        category:
+          type: string
+          enum: [risk, blocker]
+        triggerRule:
+          type: string
+        priority:
+          type: [string, 'null']
+
+    ContextPage:
+      type: object
+      additionalProperties: false
+      required: [title, pageUrl, lastUpdatedAt, excerpt, position]
+      properties:
+        pageId:
+          type: [string, 'null']
+        title:
+          type: string
+        pageUrl:
+          type: string
+          format: uri
+        lastUpdatedAt:
+          type: [string, 'null']
+          format: date-time
+        excerpt:
+          type: string
+          maxLength: 300
+        position:
+          type: integer
+          minimum: 0
+
+    SourceOutcome:
+      type: object
+      additionalProperties: false
+      required: [name, status, fetchedAt, error]
+      properties:
+        name:
+          type: string
+          enum: [jira, confluence]
+        status:
+          $ref: '#/components/schemas/SourceStatus'
+        fetchedAt:
+          type: [string, 'null']
+          format: date-time
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/ApiError'
+            - type: 'null'
+
+    ReportingPeriod:
+      type: object
+      additionalProperties: false
+      required: [start, end, timezone]
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: Inclusive Monday 00:00 in Asia/Kolkata, serialized with its UTC offset.
+        end:
+          type: string
+          format: date-time
+          description: Exclusive following Monday 00:00 in Asia/Kolkata, serialized with its UTC offset.
+        timezone:
+          type: string
+          const: Asia/Kolkata
+
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message, source, requestId]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - NOT_FOUND
+            - CONFLICT
+            - SOURCE_UNAVAILABLE
+            - INTERNAL_ERROR
+        message:
+          type: string
+          description: Sanitized, user-safe message with no credentials or sensitive upstream response body.
+        source:
+          oneOf:
+            - type: string
+              enum: [jira, confluence]
+            - type: 'null'
+        requestId:
+          type: string
+          minLength: 1
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ApiError'
+
+    RunStatus:
+      type: string
+      enum: [queued, running, succeeded, failed]
+
+    AssessmentStatus:
+      type: string
+      enum: [assessed, partially_assessed, not_assessed]
+
+    MetricAvailability:
+      type: string
+      enum: [available, unavailable, not_applicable]
+
+    SourceStatus:
+      type: string
+      enum: [succeeded, failed, unavailable]

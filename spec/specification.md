@@ -70,9 +70,9 @@ The following clarified requirements apply to the target application:
   calculation rules. Until confirmed, report those measures as unavailable,
   not guessed.
 - Risk highlights must name their deterministic evidence. Do not present
-  Green/Amber/Red as authoritative, infer threatened commitments, or infer
-  milestone risk until stakeholders approve measurable rules. Missing required
-  inputs must be visible and prevent a misleading Green assessment.
+  an overall Green/Amber/Red classification, infer threatened commitments, or
+  infer milestone risk in v1. Missing required inputs must be named, and the
+  report must distinguish assessment completeness from individual signals.
 - Order Confluence pages by last-updated time descending, include at most five,
   remove markup, normalize whitespace, and cap excerpts at 300 characters
   with an ellipsis if truncated. A successful empty listing is valid;
@@ -94,7 +94,7 @@ The following clarified requirements apply to the target application:
 - Give the Delivery Manager a reliable, concise view of project delivery and
   Managed Services operations.
 - Ground report statements in source data and explicit calculation rules.
-- Make data limitations, unavailable measures, and proposed risk/status rules
+- Make data limitations, unavailable measures, and deterministic risk signals
   visible to the reviewer.
 - Produce a local report and email draft without changing Jira or Confluence
   data or sending email.
@@ -108,8 +108,9 @@ The following clarified requirements apply to the target application:
 - Limiting operational metrics to IAM-access issues; IAM access is context
   only, while operational measures cover all confirmed incidents and service
   requests in the project.
-- Treating proposed risk rules, RAG thresholds, or unverified metrics as
-  approved business policy.
+- Calculating an overall Green/Amber/Red status, inferring threatened
+  commitments or milestone risk, or treating unverified metrics as approved
+  business policy.
 
 ## 4. Users and permissions
 
@@ -178,13 +179,15 @@ aging, and available SLA measures so I can understand operational health.
    generated, **then** it says SLA performance could not be measured and does
    not report zero breaches or 100% attainment.
 3. **Given** open issues at the reporting cutoff, **when** aging is
-   calculated, **then** each issue is assigned using the approved, documented
-   age buckets; the bucket definitions are configurable until confirmed.
+   calculated, **then** each issue is assigned using the documented initial
+   buckets (0–7, 8–30, 31–90, and 91+ calendar days), labeled as proposed
+   until stakeholders confirm or change them.
 
-### User Story 4 — Review risks and overall status (Priority: P1)
+### User Story 4 — Review evidence-based risks and assessment completeness (Priority: P1)
 
-As the Delivery Manager, I want risks, blockers, and an explainable proposed
-overall status so I can identify issues needing stakeholder attention.
+As the Delivery Manager, I want evidence-based risk and blocker signals, with
+missing assessment inputs made clear, so I can identify issues needing
+stakeholder attention without an unsupported overall status.
 
 **Acceptance scenarios:**
 
@@ -193,13 +196,12 @@ overall status so I can identify issues needing stakeholder attention.
 2. **Given** a highlighted risk or blocker, **when** ticket-level detail is
    shown, **then** it includes only the Jira key, summary, owner, and source
    link needed to explain the issue.
-3. **Given** the initial proposed Red/Amber/Green rules, **when** a status is
-   assigned, **then** the report includes its underlying signals and marks
-   the status as proposed until its policy and required thresholds are
-   confirmed.
-4. **Given** required status inputs are missing, **when** the report is
-   generated, **then** status is marked not fully assessed and missing inputs
-   are named.
+3. **Given** a deterministic risk or blocker signal is available, **when** it
+   appears in the report, **then** the report names the signal and its
+   supporting evidence without assigning an overall Green/Amber/Red status.
+4. **Given** required inputs for a report assessment are missing, **when** the
+   report is generated, **then** assessment completeness is marked partial or
+   not assessed and the missing inputs are named.
 
 ### User Story 5 — Include Confluence context (Priority: P2)
 
@@ -266,17 +268,15 @@ copy so I can review and decide whether to send the update.
 - **FR-010:** Report SLA measures only when reliable source fields/endpoints
   and calculation rules are verified. Explicitly identify unavailable SLA
   data.
-- **FR-011:** Apply configurable risk and blocker detection rules based on
-  available signals, including blocker status/labels, critical priority,
-  overdue open work, at-risk upcoming work, and verified SLA breaches. Identify
-  the triggering rule; treat proposed rules as unapproved until confirmed.
-- **FR-012:** Calculate a proposed overall RAG status from transparent rules:
-  Red for a critical/highest-priority blocker threatening a commitment or
-  measured SLA below an agreed target; Amber for overdue open work, unresolved
-  blockers, at-risk near-term milestones, or non-Red SLA breaches; Green when
-  neither Red nor Amber applies. Do not present it as authoritative until
-  priority mappings, SLA target, and commitment-risk criteria are confirmed.
-  If required signals are missing, mark status not fully assessed.
+- **FR-011:** Report only verifiable deterministic risk and blocker signals
+  whose inputs and mappings are confirmed, such as blocker status/labels or
+  overdue work. Name the triggering signal and supporting evidence. Do not
+  infer commitment threats, milestone risk, or SLA breaches from unapproved
+  rules.
+- **FR-012:** Do not calculate an overall Green/Amber/Red status in v1.
+  Record assessment completeness separately from risk signals using
+  `assessed`, `partially_assessed`, or `not_assessed`; when inputs are missing,
+  name them and do not imply that the report is complete.
 
 ### Confluence context
 
@@ -289,9 +289,9 @@ copy so I can review and decide whether to send the update.
 ### Output and failure handling
 
 - **FR-016:** Produce a concise stakeholder report containing reporting
-  period, overall status, executive summary, delivery progress, upcoming
-  work/milestones, risks/blockers, operational measures, decisions/asks,
-  Confluence context, and data limitations.
+  period, assessment completeness, executive summary, delivery progress,
+  upcoming work/milestones, risks/blockers, operational measures,
+  decisions/asks, Confluence context, and data limitations.
 - **FR-017:** Save an email-body-only local draft and a Markdown report copy
   under an ignored output directory. Default recipient:
   `shivendra_sisodia@epam.com`; allow recipient configuration.
@@ -321,8 +321,8 @@ restricted to the local user.
 | `CONFLUENCE_SPACE_KEY` | Defaults to `MCDIFMSKB`. |
 | `REPORT_RECIPIENTS` | Configurable comma-separated recipients; default is `shivendra_sisodia@epam.com`. |
 | Issue types and field mappings | Confirm issue types, required fields, JQL/filters, and mappings before live metrics. |
-| SLA and age configuration | Configure verified SLA source/rules and approved aging buckets; do not assume defaults are approved. |
-| Risk/RAG configuration | Keep proposed signals, thresholds, and mappings configurable until stakeholder approval. |
+| SLA and age configuration | Configure only verified SLA source/rules; use 0–7, 8–30, 31–90, and 91+ calendar-day age buckets as proposed initial defaults until stakeholders confirm or change them. |
+| Risk signal configuration | Use only confirmed deterministic signals and mappings; do not configure or calculate an overall RAG status in v1. |
 
 ## 8. Non-functional requirements
 
@@ -374,14 +374,26 @@ restricted to the local user.
 - **SC-013:** Database tests verify referential integrity, transactional
   report persistence, distinction between unavailable and zero-valued
   metrics, and absence of credentials or raw source payloads.
+- **SC-014:** Every available point-in-time metric records its `as_of_at`
+  instant. Cutoff snapshots are reported only when supported by verified
+  source history; otherwise the historical value is unavailable and any
+  current-state observation is labeled with its retrieval time.
+- **SC-015:** Reports and APIs expose assessment completeness separately from
+  evidence-based signals and do not calculate an overall Green/Amber/Red
+  status in v1.
 
 ## 10. Application API contract
 
 The following is the proposed same-origin backend API for the target
 React/Express application. It describes the application's API, not
 vendor-specific Jira or Confluence URLs. Exact external API endpoints and
-versions must be confirmed during integration discovery. JSON responses use
-UTF-8; errors use a consistent envelope:
+versions must be confirmed during integration discovery. The authoritative,
+machine-readable contract—including request/response schemas, examples,
+validation constraints, and artifact media types—is
+[`openapi.yaml`](./openapi.yaml). The endpoint table below is a human-readable
+summary and must stay consistent with that contract.
+
+JSON responses use UTF-8; errors use a consistent envelope:
 
 ```json
 {
@@ -397,6 +409,11 @@ UTF-8; errors use a consistent envelope:
 Error messages and logs must not contain credentials, authorization headers,
 or sensitive upstream response bodies.
 
+The API defines no authentication scheme yet: access-control decisions are
+pending T-004, and remote exposure is prohibited until an approved model is
+implemented. Duplicate-active-run and retry/idempotency behavior are pending
+T-007; clients must not assume a retry is safe based only on a timeout.
+
 ### Endpoints
 
 | Method and path | Request data | Response/data flow |
@@ -404,17 +421,18 @@ or sensitive upstream response bodies.
 | `GET /api/v1/health` | None | `200` with application readiness and database connectivity only; no secrets or infrastructure details. |
 | `GET /api/v1/configuration/status` | None | `200` with redacted readiness: whether Jira/Confluence URLs and credentials are configured, whether checks passed, configured project/space keys, and non-secret validation errors. Never return token values. |
 | `POST /api/v1/report-runs` | Optional JSON `{ "weekStart": "YYYY-MM-DD" }`. If omitted, use the previous complete week. If supplied, it must be a Monday in IST for a completed week; derive the exclusive end seven days later. Do not accept credentials or arbitrary Jira/Confluence queries. | `202` with `{ "runId": "uuid", "status": "queued" }`. Starts a background read/compute/persist job; this endpoint never sends email. Invalid input returns `400`. |
-| `GET /api/v1/report-runs?limit={n}` | Optional bounded page size; default 20, maximum 100. | `200` with recent run summaries: `runId`, reporting period, status, timestamps, and `reportId` when successful. Do not include issue-level source data. |
-| `GET /api/v1/report-runs/{runId}` | UUID path parameter. | `200` with run status (`queued`, `running`, `succeeded`, or `failed`), stage, period, sanitized failure information, and `reportId` when successful. Unknown IDs return `404`. |
-| `GET /api/v1/reports?limit={n}` | Optional bounded page size; default 20, maximum 100. | `200` with recent successful report summaries: ID, period, generated time, proposed RAG status/assessment state, and short executive-summary text. |
-| `GET /api/v1/reports/{reportId}` | UUID path parameter. | `200` with report metadata and rendered section data for review, including period, status and caveats, metrics and availability, risks, Confluence references, recipient list, and limitations. Unknown IDs return `404`. |
-| `GET /api/v1/reports/{reportId}/artifact?format={format}` | `format` is required and restricted to `markdown` or `eml`. | `200` downloads the Markdown report or email-body-only `.eml` draft with the appropriate content type and safe filename. This route does not open a mail client or send the message. |
+| `GET /api/v1/report-runs?limit={n}` | Optional bounded page size; default 20, maximum 100. Returns newest runs only; v1 does not define cursor/offset pagination. | `200` with recent run summaries: `runId`, reporting period, status, timestamps, and `reportId` when successful. Do not include issue-level source data. |
+| `GET /api/v1/report-runs/{runId}` | UUID path parameter. | `200` with run status (`queued`, `running`, `succeeded`, or `failed`), safe stage, period, source outcomes, sanitized failure information, and `reportId` when successful. Unknown IDs return `404`. |
+| `GET /api/v1/reports?limit={n}` | Optional bounded page size; default 20, maximum 100. Returns newest reports only; v1 does not define cursor/offset pagination. | `200` with recent successful report summaries: ID, period, generated time, assessment completeness, and short executive-summary text. |
+| `GET /api/v1/reports/{reportId}` | UUID path parameter. | `200` with report metadata and rendered section data for review, including period, `assessmentStatus` and caveats, metrics and availability, risks, Confluence references, recipient list, and limitations. Unknown IDs return `404`. |
+| `GET /api/v1/reports/{reportId}/artifact?format={format}` | `format` is required and restricted to `markdown` or `eml`. | `200` downloads the Markdown report (`text/markdown`) or email draft (`message/rfc822`) with a safe attachment filename. This route does not open a mail client or send the message. |
 
-Use `400` for invalid input, `404` for missing records, `409` for a
-conflicting duplicate active run when applicable, and `500` for unexpected
-internal errors. A failed required-source fetch is recorded as a failed run
-and exposed through the run resource; it must not create a successful report
-or artifacts. Prevent accidental duplicate run submissions.
+Use `400` for invalid input, `404` for missing records, `409` only for an
+approved conflicting duplicate-active-run policy, and `500` for unexpected
+internal errors. Error responses use the common envelope above and are
+sanitized. A failed required-source fetch is recorded as a failed run and
+exposed through the run resource; it must not create a successful report or
+artifacts.
 
 ### Data flow
 
@@ -426,7 +444,8 @@ or artifacts. Prevent accidental duplicate run submissions.
    text for the configured space. Raw credentials and upstream payloads are
    never returned to the browser.
 4. Backend services normalize the minimum required fields, calculate report
-   metrics, apply proposed configurable risk rules, and render report content.
+   metrics, apply confirmed deterministic signal rules, record assessment
+   completeness, and render report content.
 5. On success, the backend persists the report and writes its Markdown and
    `.eml` artifacts under the ignored local output directory. On required
    source failure, it records a sanitized failed run and produces no
@@ -446,8 +465,8 @@ be implemented as routes or panels.
 
 ### 11.1 Reports dashboard
 
-- Shows recent report periods, generated time, run status, and proposed RAG
-  status with clear "not fully assessed" labeling where needed.
+- Shows recent report periods, generated time, run status, and assessment
+  completeness. It does not show an overall RAG status.
 - Provides a **Generate report** action showing the period to be generated
   (default: previous complete IST week) and requests confirmation before
   starting.
@@ -459,8 +478,8 @@ be implemented as routes or panels.
 
 ### 11.2 Report review
 
-- Displays reporting period, generation time, data-source status, overall
-  proposed status, and the signals behind it.
+- Displays reporting period, generation time, data-source status, assessment
+  completeness, and evidence-based signals without an overall RAG status.
 - Presents executive summary, delivery progress, upcoming work, operational
   metrics, highlighted risks/blockers, decisions/asks, and Confluence context.
 - Labels unavailable metrics and unconfirmed policies; does not silently hide
@@ -487,8 +506,9 @@ be implemented as routes or panels.
   is available.
 - Never displays or returns API tokens. Token editing and storage remain
   outside the browser in the approved local secret configuration.
-- Makes unresolved issue-type, SLA, aging, and risk-policy mappings visible
-  as setup blockers or unconfirmed configuration.
+- Makes unresolved issue-type, SLA, and age-bucket decisions visible as setup
+  blockers or unconfirmed configuration; shows only confirmed deterministic
+  risk-signal configuration.
 
 ### UI accessibility and interaction requirements
 
@@ -532,8 +552,8 @@ One successful rendered report per successful run.
 - `project_key TEXT NOT NULL`
 - `space_key TEXT NOT NULL`
 - `generated_at TIMESTAMPTZ NOT NULL`
-- `rag_status TEXT NULL` constrained to `red`, `amber`, `green`, or `not_assessed`
-- `rag_is_proposed BOOLEAN NOT NULL`
+- `assessment_status TEXT NOT NULL` constrained to `assessed`,
+  `partially_assessed`, or `not_assessed`
 - `executive_summary TEXT NOT NULL`
 - `markdown_content TEXT NOT NULL`
 - `email_content TEXT NOT NULL` (email body only; no SMTP/send state)
@@ -550,6 +570,9 @@ separately so unavailable is never confused with zero.
 - `metric_key TEXT NOT NULL`
 - `value JSONB NULL` (aggregate scalar or bucket counts only)
 - `unit TEXT NULL`
+- `as_of_at TIMESTAMPTZ NULL` (the instant a point-in-time metric describes;
+  required for every available snapshot/current-state value; null for interval
+  aggregates or unavailable values)
 - `availability TEXT NOT NULL` constrained to `available`, `unavailable`, or
   `not_applicable`
 - `definition TEXT NOT NULL`
@@ -601,9 +624,13 @@ Sanitized source-fetch outcome for each run.
 ### Data lifecycle and constraints
 
 - Store settings such as URLs, issue-type mappings, recipients, SLA
-  definitions, age buckets, and risk thresholds in environment-specific
-  configuration unless a reviewed requirement introduces a protected
-  configuration store. Never store API tokens in these tables.
+  definitions, age buckets, and confirmed risk-signal mappings in
+  environment-specific configuration unless a reviewed requirement introduces
+  a protected configuration store. Never store API tokens in these tables.
+- Store an explicit as-of instant for each metric. For cutoff snapshots, use
+  the reporting-window cutoff only when source history verifies that state;
+  otherwise mark the historical value unavailable. Current observations must
+  use their retrieval instant and must not be described as cutoff snapshots.
 - Generate downloadable artifacts from persisted report content or from the
   corresponding safe local files; ensure both representations are tied to the
   same report ID and reporting period.

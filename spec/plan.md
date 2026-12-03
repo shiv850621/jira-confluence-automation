@@ -85,9 +85,9 @@ contract before building feature behavior.
    `reports`, `report_metrics`, `report_highlights`, `report_context_pages`,
    and `report_sources`, following section 12 of the specification.
 4. Add database constraints, indexes, foreign-key deletion rules, validation
-   for JSON payload shapes, period invariants, and a distinct assessment state
-   separate from RAG color. Enforce that failed runs cannot have successful
-   report records.
+   for JSON payload shapes, period invariants, and a distinct assessment
+   completeness state. Do not persist an overall RAG color in v1. Enforce
+   that failed runs cannot have successful report records.
 5. Implement Express app/server separation, configuration validation,
    structured redacted logging, request IDs, centralized error handling,
    input validation, and safe shutdown/database connection behavior.
@@ -212,15 +212,18 @@ source writes; source limitations are visible.
 
 - Implement only deterministic, configured signals (such as blocker label or
   status and overdue work), with the triggering signal named.
-- Apply confirmed incident/request mappings and approved age buckets.
+- Apply confirmed incident/request mappings and the initial proposed age
+  buckets (0–7, 8–30, 31–90, and 91+ days), labeling them provisional until
+  stakeholders confirm or change them.
 - Keep SLA unavailable until source and calculation rules are verified.
-- Do not calculate authoritative RAG, infer threatened commitments, or infer
-  milestone risk until measurable stakeholder-approved rules exist.
+- Do not calculate an overall RAG status in v1. Do not infer threatened
+  commitments, milestone risk, or SLA breaches without approved measurable
+  rules.
 - Test each signal, missing-field behavior, assessment state, and privacy
   constraints.
 
 **Milestone M3.5:** Review UI shows verified highlights and metric availability
-without an unsupported RAG claim or per-person workload reporting.
+without an overall RAG status or per-person workload reporting.
 
 ### Feature 3.6 — Report rendering, persistence, and artifact review
 
