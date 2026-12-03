@@ -360,9 +360,10 @@ the remaining web implementation decisions before scaffolding or exposure.
 
 ### Missing or incomplete requirements
 
-- **G-1 — Phase 0 decision:** Pin exact Node.js LTS, React 18, Vite, Express,
-  PostgreSQL 15 image, Docker Compose, package-manager, and browser-support
-  versions before scaffolding. Python 3.9+ remains the legacy baseline.
+- **G-1 — Partly answered:** Use npm with a committed `package-lock.json`.
+  Before scaffolding, still pin the Node.js LTS patch, React 18, Vite,
+  Express, PostgreSQL 15 image, Docker Compose, module format, and browser
+  support. Python 3.9+ remains the legacy baseline.
 - **G-2 — Answered with source limitation:** Historical cutoff snapshots are
   required where source history permits. The app must determine whether Jira
   can reconstruct status, due date, priority, assignee, and backlog as of the
@@ -393,26 +394,47 @@ the remaining web implementation decisions before scaffolding or exposure.
   truncation. No pages is successful empty context; inaccessible individual
   pages are skipped with a limitation; inability to access the Confluence
   source fails the run.
-- **G-7 — Phase 0 decision:** The UI/API is in scope. Decide whether v1 is
-  strictly localhost-only or remote; do not expose it until authentication,
-  authorization, session/origin protections, and audit needs are specified.
-- **G-8 — Phase 0 design:** The web UI readiness/configuration view is in
-  scope; secret entry/storage must remain protected and tokens must never be
-  returned to the browser. Decide how non-secret settings are changed and
-  validated.
-- **G-9 — In scope:** Implement and test the API contract, schemas, pagination,
-  errors, idempotency/duplicate-run behavior, timeouts, retry/backoff, and
-  request correlation as Phase 1/4 work; exact details are a Phase 0 design
-  gate.
-- **G-10 — Phase 0 decision:** Define whether database content or generated
-  files are authoritative and specify atomicity/recovery before storage
-  implementation; then enforce consistency in Phase 3.
-- **G-11 — Phase 0 decision:** Define retention, deletion, and backup policy
-  for report bodies, issue highlights/owner names, and Confluence excerpts.
-- **G-12 — Phase 0/5 decision:** The schedule must target Monday 09:00
-  `Asia/Kolkata`. Select the web application's scheduler/worker mechanism,
-  startup dependencies, missed-run behavior, logging, and recovery process
-  before deployment. Avoid duplicate scheduling with the legacy LaunchAgent.
+- **G-7 — Answered for v1:** The UI/API is localhost-only for one local user.
+  Bind to `127.0.0.1`; do not expose it to LAN/public interfaces. V1 has no
+  login or cookie-based sessions, rejects non-loopback Host/Origin requests,
+  allows only the same-origin frontend, and does not enable CORS. Any remote
+  access requires a separately reviewed authentication, authorization, and
+  session/origin design.
+- **G-8 — Answered for v1:** The readiness/configuration UI is read-only.
+  Atlassian credentials are supplied through ignored local environment
+  configuration, never accepted from or returned to the browser, and are not
+  editable in the UI. Non-secret configuration is also changed through local
+  environment configuration for v1.
+- **G-9 — Partly answered:** Implement and test the API contract, schemas,
+  pagination, errors, timeouts, and request correlation as Phase 1/4 work.
+  There are no automatic retries: transient source failures fail the run and
+  require a manual rerun. Only one active run is allowed per reporting period;
+  another submission receives 409. Run processing uses one worker in the
+  Express process; startup marks queued/running runs left by a prior process
+  failed and does not resume them. Missed-schedule handling remains a Phase 0
+  design gate.
+- **G-10 — Answered for v1:** PostgreSQL is authoritative for persisted report
+  content, metrics, highlights, context, and email body. Markdown and `.eml`
+  downloads are derived from that stored content; filesystem copies are not
+  authoritative and may be regenerated. A derived-file write failure must be
+  reported and must not replace or corrupt the persisted report. Database/
+  artifact consistency must be tested in Phase 3/4.
+- **G-11 — Answered for v1:** Retain report/run/source records, report/email
+  bodies, metrics, highlights (including owner display names), and context
+  excerpts for 12 months from run completion, then delete the run, report, and
+  child records.
+  PostgreSQL is authoritative and derived files are not retained beyond the
+  same period. The application does not automate backups; operators may use
+  `pg_dump`/restore and must secure and expire dumps in line with the data
+  retention policy. Run deletion cascades to source outcomes and its report;
+  report deletion cascades to metrics, highlights, and context pages.
+- **G-12 — Partly answered:** The schedule must target Monday 09:00
+  `Asia/Kolkata`; the run worker is in the Express process and startup marks
+  abandoned runs failed. A KeepAlive LaunchAgent starts the app at login; a
+  separate scheduled LaunchAgent triggers the local API. Missed/delayed
+  triggers are logged and do not generate catch-up reports; a manual rerun is
+  required. Retire the legacy Python generator schedule to prevent duplicate
+  reports.
 - **G-13 — Answered:** PostgreSQL schema, constraints, indexes, and transaction
   boundaries are Phase 1 design and implementation work. Reports store
   assessment completeness (`assessed`, `partially_assessed`, or
@@ -431,10 +453,14 @@ the remaining web implementation decisions before scaffolding or exposure.
 
 ## Remaining implementation gates
 
-Phase 0 must settle exact runtime/dependency versions, access-control and
-local-vs-remote deployment, config workflow, artifact source of truth,
-retention, and asynchronous run/retry behavior. External gates remain: obtain
-the Jira HTTPS base URL; confirm incident and service-request issue type
+Phase 0 must settle exact runtime/dependency versions.
+Automatic retries are out of scope, duplicate active runs are rejected,
+in-process worker/restart behavior is recorded, missed/delayed triggers do not
+catch up, and the KeepAlive/scheduled macOS LaunchAgent model is approved.
+The access boundary, artifact source of truth, 12-month retention, and
+operator-managed backup decisions are recorded.
+External gates remain: obtain the Jira HTTPS
+base URL; confirm incident and service-request issue type
 names; verify SLA fields/endpoints (otherwise report SLA unavailable); and
 validate the Confluence API endpoint, permissions, and authentication. Do not
 claim live integrations or metrics are verified until those checks pass.

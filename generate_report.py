@@ -16,7 +16,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 HERE = Path(__file__).resolve().parent
 PROJECT_ENV = HERE.parent / "module03-task" / ".env"
 REPORTS_DIR = HERE / "reports"
-PROJECT_KEY = "Mcd-IFMS"
+PROJECT_KEY = "MCDIFMS"
 DEFAULT_SPACE_KEY = "MCDIFMSKB"
 DEFAULT_CONFLUENCE_URL = "https://kb.epam.com"
 

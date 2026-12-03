@@ -26,20 +26,21 @@ explicitly before implementation; do not silently weaken requirements.
 
 ## 1. Technology stack and version policy
 
-- **Frontend:** React 18 with Vite. Keep the React major version at 18 unless
-  an approved architecture change updates this constitution.
-- **Backend:** Node.js with Express. Use a currently supported Node.js LTS
-  release, pin the project runtime in `.nvmrc` and the package `engines` field,
-  and keep the Express version explicit in the backend package manifest and
-  lockfile.
+- **Frontend:** React 18.3.1 with Vite 8.4.1. Keep the React major version at
+  18 unless an approved architecture change updates this constitution.
+- **Backend:** Node.js 22.23.5 with Express 5.3.0. Pin the runtime in
+  `.nvmrc` and the package `engines` field, and keep the Express version
+  explicit in the backend package manifest and lockfile.
 - **Database:** PostgreSQL 15, run locally and in development through Docker.
   Pin the image to the PostgreSQL 15 major line; do not use an unqualified
   `latest` tag.
+- **Package manager and modules:** npm workspaces with a committed
+  `package-lock.json`; use ECMAScript modules consistently.
+- **Browser baseline:** Evergreen Chrome, Edge, Firefox, and Safari with
+  ECMAScript 2022 support. Vite builds target `es2022`.
 - **Dependency reproducibility:** Pin exact dependency resolutions in
-  committed lockfiles. Vite, Express, and Node.js patch/minor versions must be
-  selected when the frontend/backend projects are scaffolded and recorded in
-  their manifests/runtime files. Do not invent or imply an exact version before
-  it is selected.
+  committed lockfiles. Record selected versions in manifests/runtime files;
+  upgrades must be deliberate and tested.
 - **Version changes:** Dependency or runtime upgrades must be deliberate,
   tested, and reflected in manifests, lockfiles, and this constitution when
   they change a required major version.
@@ -167,6 +168,13 @@ indentation. The JavaScript conventions below apply to the target application.
 - Keep Jira/Confluence integrations, credentials, and privileged operations on
   the backend. The frontend must never receive API tokens or connect directly
   to the database.
+- **V1 access boundary:** Run the application for one local user only and
+  bind the backend to `127.0.0.1`. Do not expose it on a LAN or public
+  interface. V1 has no login or cookie-based session; reject non-loopback
+  Host/Origin requests, allow only the same-origin frontend, and do not enable
+  CORS. Never accept Atlassian credentials from browser requests. Any remote
+  access requires a separately reviewed authentication, authorization, and
+  session/origin design before implementation.
 - Define and validate explicit boundaries between the frontend, backend,
   external APIs, and database.
 - Use parameterized database queries and least-privilege database credentials.

@@ -3,8 +3,7 @@
 - **Status:** Logical design for implementation; not an executable migration
 - **Aligned contracts:** `specification.md` section 12 and `openapi.yaml`
 - **Database target:** PostgreSQL 15
-- **Out of scope here:** SQL migration files, retention policy approval,
-  artifact source-of-truth decision, and retry policy
+- **Out of scope here:** SQL migration files and retry policy
 
 ## Design principles
 
@@ -21,9 +20,11 @@
 - A report must not become visible as successful until all required sources
   have succeeded and report persistence completes. Failed runs may persist
   sanitized run/source diagnostics but never a report.
-- Keep unresolved operational decisions as gates. This design does not select
-  artifact authority/deletion behavior (T-005), retry or attempt-history
-  semantics (T-007), or deployment/security behavior (T-004).
+- PostgreSQL is the approved source of truth for report content and email
+  body; generated Markdown/`.eml` downloads are derived from persisted
+  content. The approved 12-month retention and deletion behavior is described
+  below. Automatic source retries are disabled; a manual rerun creates a
+  separate run record rather than an attempt-history row.
 
 ## Entity relationships
 
@@ -38,8 +39,9 @@ erDiagram
 
 `REPORT_RUNS` and `REPORTS` have a one-to-zero-or-one relationship during
 generation: only a successful run has a report, and `reports.run_id` is
-unique. Later deletion/retention may change what remains available; the policy
-is unresolved and must be approved in T-005.
+unique. Delete a run and cascade to its source outcomes and associated
+report; deleting a report cascades to its metrics, highlights, and context
+pages.
 
 ## Tables and field lifecycle
 
@@ -69,6 +71,10 @@ Rules:
   `started_at` and no `completed_at`; terminal states have `completed_at`.
 - A succeeded run has no error fields. A failed run has sanitized failure
   diagnostics and no report at transaction commit.
+- Permit at most one queued or running run for a given reporting interval.
+  Enforce this with a partial unique index on (`period_start`, `period_end`)
+  for `status IN ('queued', 'running')`; return a conflict response for a
+  competing submission.
 - Treat the state/time/error rules as both input validation and migration
   invariants. Use a database constraint where expressible; use a transaction
   or trigger plus integration test where cross-table state must be enforced.
@@ -80,7 +86,7 @@ One rendered report per successful run.
 | Field | Type / constraint | Purpose and lifecycle |
 |---|---|---|
 | `id` | UUID primary key | API `reportId`. |
-| `run_id` | Required unique FK to `report_runs.id` | Enforces at most one report per run. Do not cascade-delete runs/reports until T-005 retention and recovery behavior is approved. |
+| `run_id` | Required unique FK to `report_runs.id` with `ON DELETE CASCADE` | Enforces at most one report per run and removes the report when its run expires under the approved retention policy. |
 | `project_key` | Required text | Jira project key used for the report. |
 | `space_key` | Required text | Confluence space key used for the report. |
 | `generated_at` | Required `TIMESTAMPTZ` | Report generation instant. |
@@ -121,7 +127,7 @@ Only selected risk/blocker records, not a mirror of Jira.
 | `report_id` | Required FK to `reports.id` | Owning report. |
 | `issue_key` | Required text | Jira issue key for a selected highlight. |
 | `summary` | Required text | Minimum text needed to explain the signal. |
-| `owner_display_name` | Nullable text | Include only when needed to explain a selected risk/blocker; retention remains a T-005 decision. |
+| `owner_display_name` | Nullable text | Include only when needed to explain a selected risk/blocker; retain with the report aggregate for 12 months from run completion. |
 | `issue_url` | Required text/URI | Link to the source issue. |
 | `category` | Required text; `risk` or `blocker` | Highlight type. |
 | `trigger_rule` | Required text | Deterministic evidence/signal that selected the item. |
@@ -157,8 +163,9 @@ Final sanitized source outcome for each required source in a run.
 | `error_message` | Nullable text | Sanitized source error; never credentials or raw response body. |
 
 Enforce uniqueness on (`run_id`, `source`) for one final outcome per source.
-Whether retries are stored separately as attempt history is unresolved in T-007;
-do not overload this table with undocumented attempt semantics.
+Automatic source retries are disabled in v1. A manual rerun creates a new run
+record with its own source outcomes; do not overload this table with
+attempt-history rows.
 
 ## Constraints and indexes
 
@@ -195,13 +202,17 @@ confirmed against actual queries during T-008:
 
 ## Deletion, retention, and artifact decisions
 
-- T-005 must approve retention, deletion, backup, and recovery before
-  production use. This design does not select cascade vs. restrict for parent
-  deletion.
-- The specification currently persists Markdown/email bodies in PostgreSQL
-  and also writes local artifacts. T-005 must determine which representation
-  is authoritative, how the other is regenerated/reconciled, and how partial
-  filesystem/database failures are recovered.
+- **Retention decision:** Keep report/run/source records, report/email bodies,
+  metrics, highlights (including owner display names), and context excerpts
+  for 12 months from terminal `report_runs.completed_at`, then delete the run,
+  report, and child records. Do not retain derived filesystem copies beyond
+  the same period. Queued or running runs are not retention-eligible.
+- The application does not automate backups. Document operator-managed
+  `pg_dump`/restore; operators must secure dumps and expire them in line with
+  the 12-month data-retention policy.
+- PostgreSQL is authoritative. Files are derived downloads/exports generated
+  from persisted content and may be regenerated; a failed file generation
+  cannot invalidate or replace the report record.
 - Apply retention consistently to report bodies, email drafts, owner names,
   highlights, context excerpts, and source outcomes. Do not infer a retention
   period from local-file behavior.
@@ -213,15 +224,22 @@ T-008 migration implementation must verify:
 1. A clean PostgreSQL 15 database initializes the schema deterministically.
 2. Every enum/check/unique/FK/period invariant is tested for both accepted and
    rejected values.
-3. A zero metric is distinct from an unavailable metric (`value = null` and
+3. A second queued/running run for the same interval is rejected as a
+   conflict; a new run may be accepted after the previous run is terminal.
+4. A zero metric is distinct from an unavailable metric (`value = null` and
    explicit availability/limitation).
-4. A succeeded run and its report/source/child records commit consistently;
+5. A succeeded run and its report/source/child records commit consistently;
    failed required-source processing cannot expose a report.
-5. Foreign-key and deletion behavior matches the approved T-005 policy.
-6. Retry/source-attempt representation matches the approved T-007 policy.
-7. Rollback or clean reinitialization is deterministic and leaves no
+6. Foreign-key deletion cascades from a run to its source outcomes and report,
+   and from a report to its metrics, highlights, and context pages.
+7. Source outcomes are recorded per run; manual reruns create separate runs,
+   with no automatic retry-attempt history.
+8. Retention cleanup deletes terminal report/run/source records and all child
+   records 12 months after `completed_at`, preserves newer records, and leaves
+   queued/running runs untouched.
+9. Rollback or clean reinitialization is deterministic and leaves no
    application test data behind.
-8. No credentials or raw source payloads are present in schema fixtures or
+10. No credentials or raw source payloads are present in schema fixtures or
    persisted test records.
 
 This logical design is not executable SQL and does not authorize running or

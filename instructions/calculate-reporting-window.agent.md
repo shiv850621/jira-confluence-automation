@@ -1,0 +1,9 @@
+- Accept the report-generation instant as an ISO 8601 datetime with an explicit UTC offset; reject timezone-naive values.
+- Parse the instant and convert it to the `Asia/Kolkata` timezone before determining the reporting week.
+- Find 00:00 on the Monday of the converted local date's week; use this as the exclusive end boundary.
+- Set the inclusive start boundary to exactly seven calendar days before the end boundary.
+- Return both boundaries as ISO 8601 datetimes with the `+05:30` offset, and define the interval as `[start, end)`.
+- Example: a run instant of `2026-10-12T09:00:00+05:30` yields start `2026-10-05T00:00:00+05:30` and end `2026-10-12T00:00:00+05:30`.
+- Keep calculations timezone-aware; do not use the machine's local timezone, a naive datetime, or a UTC date to determine Monday.
+- Include events whose timestamps equal the start boundary; exclude events whose timestamps equal the end boundary.
+- Do not shift boundaries by a fixed number of seconds or derive them by subtracting seven 24-hour durations from the run instant.

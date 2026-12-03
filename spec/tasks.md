@@ -2,7 +2,8 @@
 
 - **Source:** `spec/plan.md`, aligned with `spec/specification.md` and
   `spec/constitution.md`
-- **Status:** Initial task breakdown; all implementation tasks are not started
+- **Status:** T-001 through T-003 are complete; the remaining tasks are not
+  started or are blocked on the decisions/dependencies listed below.
 - **Ordering:** Low-risk, high-value clarification and contract work comes
   first, followed by its prerequisites and dependent implementation. A task
   marked blocked must not be started until its listed decisions/dependencies
@@ -25,10 +26,10 @@
 | T-001 | P1 | Low | Low / High | Done | None |
 | T-002 | P1 | Medium | Medium / High | Done | T-001 |
 | T-003 | P1 | Medium | Medium / High | Done | T-001, T-002 |
-| T-004 | P1 | High | High / High | Blocked on owner decisions | T-001 |
-| T-005 | P1 | Medium | Medium / High | Blocked on owner decisions | T-001 |
-| T-006 | P1 | High | High / High | Blocked on owner decisions | T-001, T-004 |
-| T-007 | P1 | Medium | Medium / High | Blocked on owner decisions | T-001, T-004, T-005 |
+| T-004 | P1 | High | High / High | Decision approved; controls pending T-009 | T-001 |
+| T-005 | P1 | Medium | Medium / High | Decisions approved; implementation in T-008/T-017 | T-001 |
+| T-006 | P1 | High | High / High | Done; Compose runtime verification deferred to T-008 | T-001, T-004 |
+| T-007 | P1 | Medium | Medium / High | Decisions approved; implementation/verification pending | T-001, T-004, T-005 |
 | T-008 | P1 | Medium | Medium / High | Blocked on T-003–T-006 | T-003, T-004, T-005, T-006 |
 | T-009 | P1 | Medium | Medium / High | Blocked on T-004, T-006 | T-004, T-006 |
 | T-010 | P1 | High | High / High | Blocked on T-002–T-009 | T-002, T-003, T-004, T-005, T-006, T-007, T-008, T-009 |
@@ -80,8 +81,8 @@
 - **Scope:** Reconcile the entities in specification section 12 with the
   canonical states from T-001/T-002; document keys, relations, constraints,
   indexes, retention implications, and transaction boundaries in
-  `spec/data-model.md`. Keep T-005 storage/retention and T-007 retry policy as
-  explicit gates.
+  `spec/data-model.md`. Reflect the approved T-005 storage/retention decisions
+  and keep unresolved T-007 worker/idempotency behavior as an explicit gate.
 - **Risk / gain:** Medium risk; high gain by avoiding a costly schema/API
   mismatch.
 - **Acceptance checks:** Every persisted field has a purpose and lifecycle;
@@ -91,8 +92,9 @@
   T-003 does not implement SQL migrations.
 - **Completion:** Added `spec/data-model.md`, aligned specification section 12
   and Phase 1 migration checks, and corrected the dependency on T-002.
-  Cross-document links, lifecycle enums against `openapi.yaml`, T-005/T-007
-  gates, PostgreSQL 15 acceptance criteria, and whitespace were checked.
+  Cross-document links, lifecycle enums against `openapi.yaml`, approved
+  T-005 policies, remaining T-007 gates, PostgreSQL 15 acceptance criteria,
+  and whitespace were checked.
   No SQL migration or live database was available or changed; implementation
   remains T-008.
 
@@ -107,6 +109,14 @@
   who may use the app, how secrets are supplied/redacted, and which deployment
   modes are permitted. Remote exposure remains prohibited until approved
   controls are implemented and tested.
+- **Decision:** Approved for v1: one local user; bind backend to `127.0.0.1`;
+  no login or cookie-based sessions; reject non-loopback Host/Origin requests;
+  same-origin frontend only; no CORS; credentials and non-secret settings
+  supplied through ignored local environment configuration, not browser
+  requests or UI editing. Any remote exposure requires a new reviewed design.
+- **Implementation status:** Decision complete; enforcement remains part of
+  T-009 before the API serves requests. Do not mark runtime security verified
+  until those controls have tests.
 
 ### T-005 — Approve artifact storage, retention, deletion, and recovery
 
@@ -118,29 +128,65 @@
 - **Acceptance checks:** The decision identifies the source of truth,
   filesystem/database failure behavior, retention owner, backup expectations,
   and deletion semantics.
+- **Decision:** PostgreSQL is authoritative for persisted report content,
+  metrics, highlights, context pages, and email body. Markdown and `.eml`
+  downloads are derived from persisted content and may be regenerated;
+  filesystem copies are not authoritative. Derived-file failure must not
+  corrupt or hide the persisted report.
+- **Decision:** Retain report/run/source records, report and email bodies,
+  metrics, highlights (including owner display names), and context excerpts
+  for 12 months from run completion, then delete the run, report, and child
+  records. Do not retain derived filesystem copies beyond the same period.
+- **Decision:** The application will not automate backups. Operators may use
+  `pg_dump`/restore; they must secure dumps and expire them in line with the
+  12-month data-retention policy. Delete a run with cascading deletion of its
+  source outcomes and associated report; deleting a report cascades to its
+  metrics, highlights, and context pages.
+- **Implementation:** Add retention cleanup and document manual backup,
+  restore, dump security, and expiry procedures in the database and release
+  work.
 
 ### T-006 — Pin the runtime and establish repository application scaffolding
 
 - **Scope:** Select and record supported Node.js LTS, React 18, Vite, Express,
-  package manager, module format, browser baseline, PostgreSQL 15 image
-  reference, and Compose version. Create the constitution-compliant
-  `frontend/`, `backend/`, and `infra/` application skeletons with lockfiles
-  and standard commands.
+  module format, browser baseline, PostgreSQL 15 image reference, and Compose
+  version. Create the constitution-compliant `frontend/`, `backend/`, and
+  `infra/` application skeletons with lockfiles and standard commands. Use npm
+  with a committed `package-lock.json`.
+- **Selected versions:** Node.js 22.23.5, React/React DOM 18.3.1, Vite 8.4.1,
+  Express 5.3.0, ECMAScript modules, npm workspaces, and an ES2022 browser
+  target. PostgreSQL uses the `postgres:15` image on the Compose Specification.
 - **Risk / gain:** Medium risk; high gain by establishing reproducible
   development foundations.
 - **Acceptance checks:** Runtime constraints and exact dependency resolutions
   are committed; frontend/backend install, lint/test/build commands run;
   no secrets or sensitive generated reports are added.
+- **Completion:** Added frontend/backend workspaces, local-only dev servers,
+  the initial accessible dashboard shell, PostgreSQL Compose configuration,
+  environment examples, and npm scripts/lockfile. `npm test`, `npm run lint`,
+  and `npm run build` pass; npm audit reports no vulnerabilities. Compose YAML
+  parses, but Docker is unavailable in this environment, so container startup
+  is deferred to T-008 validation.
 
 ### T-007 — Define run execution, retry, idempotency, and scheduling behavior
 
-- **Scope:** Decide asynchronous worker ownership, duplicate submission,
-  retries, crash recovery, missed weekly schedule behavior, and the
-  Monday 09:00 `Asia/Kolkata` schedule.
+- **Scope:** Use one worker in the Express process; on startup, mark leftover
+  queued/running runs from a prior process as failed without resuming them.
+  Allow one active run per reporting period; reject a duplicate submission as
+  a conflict. Automatic retries are out of scope: transient source failures
+  fail the run, and recovery requires a manual rerun as a new run. A KeepAlive
+  macOS LaunchAgent starts the app at user login; a separate scheduled
+  LaunchAgent triggers the local API. Retire the legacy Python generator
+  schedule. Do not automatically catch up a missed trigger; log a sanitized
+  miss and require a manual rerun.
 - **Risk / gain:** Medium risk; high gain for reliable operations.
-- **Acceptance checks:** A decision specifies state transitions, retry
-  boundaries, duplicate handling, restart behavior, scheduler ownership, and
-  how the legacy LaunchAgent is prevented from producing duplicate reports.
+- **Acceptance checks:** One active run per period is enforced and conflicts
+  return 409; a terminal run may be manually rerun as a new run; automatic
+  source retries do not occur; startup marks abandoned queued/running runs
+  failed and does not resume them. The service starts at user login; the
+  scheduled agent triggers the local API. A missed/delayed trigger is logged
+  and never catches up automatically. Verify the legacy Python schedule is
+  disabled and only one scheduled trigger remains.
 
 ### T-008 — Scaffold PostgreSQL 15 and migrations
 
@@ -248,8 +294,10 @@
 
 1. T-001 resolves known semantic conflicts from already approved requirements.
 2. T-002 and T-003 establish consistent API and persistence contracts.
-3. T-004, T-005, and T-007 require explicit architecture/operational decisions;
-   they gate security-sensitive, persistence, and scheduling work.
+3. T-004 and T-005 decisions are recorded; implement and test the access
+   controls, retention, deletion, and operator-managed backup procedures in
+   their dependent tasks. T-007 still requires explicit scheduling/retry
+   decisions before worker/scheduler behavior is built.
 4. T-006 establishes pinned tooling after required decisions; T-008 and T-009
    then build the backend foundation.
 5. T-010 and T-011 can proceed in parallel once the contract and foundations
@@ -261,10 +309,11 @@
 
 ## Current blockers
 
-- `spec/tasks.md` was absent before this breakdown; all listed implementation
-  tasks remain unstarted.
-- Exact runtime/dependency versions and package manager are not selected.
-- Deployment/access-control, secret handling, artifact storage/retention,
-  retry/idempotency, and scheduling decisions remain open.
+- T-006 scaffold is complete; T-008 must start and verify PostgreSQL with
+  Docker Compose before database implementation proceeds.
+  T-004/T-005 decisions are recorded. T-007's no-retry, duplicate-run,
+  in-process worker/recovery, KeepAlive app service, scheduled trigger, and
+  no-catch-up decisions are recorded; implementation and verification remain
+  pending.
 - Jira/Confluence URLs, API/auth access, Jira mappings, SLA rules, and history
   support require external verification.

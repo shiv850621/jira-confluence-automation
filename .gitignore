@@ -1,5 +1,8 @@
 .env
-reports/
+reports/*
+!reports/template.md
+!reports/instructions.md
+!reports/example.md
 __pycache__/
 node_modules/
 **/node_modules/

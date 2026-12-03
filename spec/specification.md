@@ -48,9 +48,10 @@ The following clarified requirements apply to the target application:
   content. The subject is `Weekly status report — MCDIFMS — YYYY-MM-DD` using
   the report date. The application never sends email or opens a mail client.
 - Define the scheduled date/window in `Asia/Kolkata`, independently of the
-  server machine's display timezone. The scheduling/deployment mechanism,
-  missed-run policy, and service startup dependencies must be decided in the
-  implementation plan.
+  server machine's display timezone. A KeepAlive macOS LaunchAgent starts the
+  app at user login; a separate scheduled LaunchAgent triggers the local API.
+  Retire the legacy Python generator schedule. Missed/delayed triggers are
+  logged without automatic catch-up; require a manual rerun.
 - Weekly completion and creation counts use the report interval `[start,end)`.
   The report must distinguish current values observed at generation time from
   true historical state at the reporting cutoff. Do not label present-day
@@ -81,9 +82,30 @@ The following clarified requirements apply to the target application:
   environment-specific configuration, avoid persisting raw issue histories
   or unnecessary personal data, and keep integrations read-only. Secrets must
   never appear in browser responses, logs, reports, or source control.
-- Define report retention, deletion, backups, exact API authentication, and
-  localhost-only versus remote deployment before production exposure. Do not
-  expose the application without an approved access-control design.
+- Enforce the approved 12-month report retention and deletion policy. Use
+  operator-managed backups only; document secure `pg_dump`/restore and backup
+  expiry procedures before production use. Do not expose the application
+  without an approved access-control design.
+- **V1 access decision:** The approved target is localhost-only for one local
+  user. Bind the backend to `127.0.0.1`; do not expose it to LAN/public
+  interfaces. V1 has no login or cookie-based sessions, accepts requests only
+  from the same-origin frontend, rejects non-loopback Host/Origin values, and
+  does not enable CORS. Keep Atlassian credentials in ignored local
+  environment configuration; do not accept credentials from browser requests
+  or edit them in the UI. Revisit this decision before any remote access.
+- **V1 artifact decision:** PostgreSQL is authoritative for persisted report
+  content, metrics, highlights, context pages, and email body. Markdown and
+  `.eml` downloads are derived from persisted content; local filesystem copies
+  are not authoritative and may be regenerated. A file-generation or
+  download failure must not corrupt or hide the persisted report.
+- **V1 retention decision:** Retain report/run/source records, report and email
+  bodies, metrics, highlights (including owner display names), and Confluence
+  excerpts for 12 months from a terminal run's `completed_at`. Then delete
+  the run, report, and child records; queued/running runs are not retention-
+  eligible. Do not retain derived filesystem copies beyond the same period.
+  The application will not automate backups. Operators may use
+  `pg_dump`/restore; they must
+  secure dumps and expire them in line with the 12-month retention policy.
 - The current Python project may remain operational during migration. The
   implementation plan must specify how scheduling and local artifacts are
   transitioned; do not install two active generators for the same reporting
@@ -409,10 +431,15 @@ JSON responses use UTF-8; errors use a consistent envelope:
 Error messages and logs must not contain credentials, authorization headers,
 or sensitive upstream response bodies.
 
-The API defines no authentication scheme yet: access-control decisions are
-pending T-004, and remote exposure is prohibited until an approved model is
-implemented. Duplicate-active-run and retry/idempotency behavior are pending
-T-007; clients must not assume a retry is safe based only on a timeout.
+V1 has no application login or cookie-based sessions and is restricted to the
+approved single-user localhost boundary; enforce the loopback/Host/Origin
+controls before serving requests. Remote exposure remains prohibited without
+a separately reviewed design. Automatic source retries are disabled in v1;
+manual reruns create new runs. Only one active run is allowed per reporting
+period; another submission for that period returns `409`. Use one worker in
+the Express process. On startup, mark leftover queued/running runs from a
+prior process as failed without resuming them. Schedule ownership and
+missed-run handling remain pending T-007.
 
 ### Endpoints
 
@@ -420,15 +447,15 @@ T-007; clients must not assume a retry is safe based only on a timeout.
 |---|---|---|
 | `GET /api/v1/health` | None | `200` with application readiness and database connectivity only; no secrets or infrastructure details. |
 | `GET /api/v1/configuration/status` | None | `200` with redacted readiness: whether Jira/Confluence URLs and credentials are configured, whether checks passed, configured project/space keys, and non-secret validation errors. Never return token values. |
-| `POST /api/v1/report-runs` | Optional JSON `{ "weekStart": "YYYY-MM-DD" }`. If omitted, use the previous complete week. If supplied, it must be a Monday in IST for a completed week; derive the exclusive end seven days later. Do not accept credentials or arbitrary Jira/Confluence queries. | `202` with `{ "runId": "uuid", "status": "queued" }`. Starts a background read/compute/persist job; this endpoint never sends email. Invalid input returns `400`. |
+| `POST /api/v1/report-runs` | Optional JSON `{ "weekStart": "YYYY-MM-DD" }`. If omitted, use the previous complete week. If supplied, it must be a Monday in IST for a completed week; derive the exclusive end seven days later. Do not accept credentials or arbitrary Jira/Confluence queries. | `202` with `{ "runId": "uuid", "status": "queued" }`. Starts a background read/compute/persist job; this endpoint never sends email. Invalid input returns `400`; if that period already has a queued/running run, return `409`. |
 | `GET /api/v1/report-runs?limit={n}` | Optional bounded page size; default 20, maximum 100. Returns newest runs only; v1 does not define cursor/offset pagination. | `200` with recent run summaries: `runId`, reporting period, status, timestamps, and `reportId` when successful. Do not include issue-level source data. |
 | `GET /api/v1/report-runs/{runId}` | UUID path parameter. | `200` with run status (`queued`, `running`, `succeeded`, or `failed`), safe stage, period, source outcomes, sanitized failure information, and `reportId` when successful. Unknown IDs return `404`. |
 | `GET /api/v1/reports?limit={n}` | Optional bounded page size; default 20, maximum 100. Returns newest reports only; v1 does not define cursor/offset pagination. | `200` with recent successful report summaries: ID, period, generated time, assessment completeness, and short executive-summary text. |
 | `GET /api/v1/reports/{reportId}` | UUID path parameter. | `200` with report metadata and rendered section data for review, including period, `assessmentStatus` and caveats, metrics and availability, risks, Confluence references, recipient list, and limitations. Unknown IDs return `404`. |
 | `GET /api/v1/reports/{reportId}/artifact?format={format}` | `format` is required and restricted to `markdown` or `eml`. | `200` downloads the Markdown report (`text/markdown`) or email draft (`message/rfc822`) with a safe attachment filename. This route does not open a mail client or send the message. |
 
-Use `400` for invalid input, `404` for missing records, `409` only for an
-approved conflicting duplicate-active-run policy, and `500` for unexpected
+Use `400` for invalid input, `404` for missing records, `409` when a submitted
+period already has a queued/running run, and `500` for unexpected
 internal errors. Error responses use the common envelope above and are
 sanitized. A failed required-source fetch is recorded as a failed run and
 exposed through the run resource; it must not create a successful report or
@@ -453,9 +480,12 @@ artifacts.
 6. The browser polls the run endpoint, then loads report details and downloads
    either artifact for human review.
 
-The macOS scheduler invokes the same backend report-generation service
-through a trusted local mechanism; it must not expose an unauthenticated
-public scheduling endpoint.
+A KeepAlive macOS LaunchAgent starts the app at user login; a separate
+scheduled LaunchAgent triggers the local API at the approved schedule, using
+the loopback-only application boundary. Disable the legacy Python generator
+schedule during cutover; do not expose a public scheduling endpoint. A
+missed/delayed trigger is logged without automatic catch-up; require a manual
+rerun for that reporting period.
 
 ## 11. UI screens
 
@@ -473,7 +503,7 @@ be implemented as routes or panels.
 - Provides a link to each completed report and visible queued, running,
   failed, and successful states.
 - Empty state explains how to check source configuration; failure state shows
-  a sanitized explanation and retry action.
+  a sanitized explanation and manual rerun action that creates a new run.
 - Never offers a send-email or publish action.
 
 ### 11.2 Report review
@@ -552,7 +582,12 @@ One row per requested or scheduled generation.
 Require `period_end > period_start`. Run transitions are `queued` → `running`
 → `succeeded` or `failed`; terminal timestamps and error fields must agree
 with the state. Enforce the transition and timestamp invariants at the
-database/service boundary and test them.
+database/service boundary and test them. Permit only one queued/running run
+per interval, enforced by a partial unique index on (`period_start`,
+`period_end`) for active states; a competing submission receives `409`. A
+single worker runs in the Express process. On startup, mark leftover
+queued/running runs as failed with a sanitized restart cause and do not resume
+them; manual reruns create new run records.
 
 #### `reports`
 
@@ -642,10 +677,13 @@ At generation commit, a failed run must not have a report; successful report
 content, required-source outcomes, and child records become visible together.
 Use database constraints for local row invariants and a transaction or
 service-level invariant—with integration tests—for cross-table/state
-consistency. Exact deletion/cascade behavior, retention, artifact authority,
-and retry-attempt history remain gated on T-005/T-007; do not infer them from
-the current schema. Foreign-key delete actions must be selected when T-005
-approves the retention and recovery policy.
+consistency. PostgreSQL artifact authority, 12-month retention, and
+operator-managed (non-automated) backups are approved. Deleting a run must
+cascade to its source outcomes and associated report; deleting a report must
+cascade to its metrics, highlights, and context pages. Manual backup dumps
+must be secured and expired in line with the same retention policy. Automatic
+source retries are disabled; a manual rerun creates a separate run record, so
+no automatic attempt history is stored.
 
 - Store settings such as URLs, issue-type mappings, recipients, SLA
   definitions, age buckets, and confirmed risk-signal mappings in
@@ -655,9 +693,9 @@ approves the retention and recovery policy.
   the reporting-window cutoff only when source history verifies that state;
   otherwise mark the historical value unavailable. Current observations must
   use their retrieval instant and must not be described as cutoff snapshots.
-- Generate downloadable artifacts from persisted report content or from the
-  corresponding safe local files; ensure both representations are tied to the
-  same report ID and reporting period.
+- Generate downloadable artifacts from persisted PostgreSQL report content.
+  Any filesystem copy is a derived cache/export tied to the same report ID and
+  reporting period, not an independent source of truth.
 - Use parameterized queries, database constraints, and transactional writes.
   A successful report, its metrics/highlights/context, successful source
   outcomes, and succeeded run state become visible together only when
@@ -665,9 +703,9 @@ approves the retention and recovery policy.
 - Failed run/source metadata may be persisted for diagnosis, but must be
   sanitized and must not be represented as a report.
 - Apply least-privilege database access and avoid logging stored report bodies.
-- Define and approve retention/deletion periods for report content and
-  highlighted owner data before production use; the policy remains an open
-  question.
+- Enforce the approved 12-month retention period for report content and
+  highlighted owner data. Do not automate backups; document operator-managed
+  `pg_dump`/restore, dump security, and expiry.
 
 ## 13. Assumptions, dependencies, and constraints
 
@@ -700,12 +738,13 @@ output or exposing the target application.
    SLA data? Until verified, SLA metrics remain unavailable.
 4. Which Confluence API version/endpoint applies, and does the configured
    identity have access to `MCDIFMSKB`?
-5. What authentication/access-control model is required before any
-   non-localhost deployment?
-6. What retention/deletion period applies to saved reports, owner names, and
-   Confluence excerpts?
-7. Which storage location is authoritative for rendered artifacts: PostgreSQL
-   content, generated files, or both with a defined recovery process?
+5. Any non-localhost deployment requires a separately reviewed authentication,
+   authorization, and session/origin design; remote access is out of scope for
+   v1.
+
+The v1 access boundary, PostgreSQL artifact authority, 12-month retention from
+run completion, cascading deletion, and operator-managed backup policy are
+decided in sections 4 and 12; they are not open questions.
 
 ## 15. Review checklist
 

@@ -35,26 +35,41 @@ four implementation phases.
 ### Work
 
 - Pin the Node.js supported LTS patch, React 18 version, Vite, Express,
-  PostgreSQL 15 image tag/digest, Docker Compose, package manager, and
+  PostgreSQL 15 image tag/digest, Docker Compose, and
   supported browser baseline. Commit lockfiles and runtime/package constraints.
-- Decide localhost-only vs. remote deployment. Before any non-localhost
-  exposure, specify authentication, authorization, session management,
-  origin/CSRF protections, and audit requirements.
-- Decide how non-secret configuration is edited and validated. Keep Atlassian
-  tokens on the backend, outside frontend bundles and API responses.
+- Use npm with a committed `package-lock.json`.
+- **Approved for v1:** localhost-only, one local user, no login/cookie
+  sessions/CORS, loopback bind and Host/Origin checks. Implement and test
+  these controls before serving requests; remote exposure requires a new
+  reviewed design.
+- **Approved configuration workflow:** use ignored local environment
+  configuration for both secrets and non-secret settings; keep Atlassian
+  tokens server-side. Implement validation and redaction in the backend.
 - Select the Jira and Confluence API versions/endpoints, verify authentication
   independently for each host, obtain the Jira HTTPS base URL, and confirm
   read-only access to the project and space.
 - Confirm Jira issue-type mappings for incidents and service requests;
   investigate available SLA fields/endpoints. Keep unverified metrics marked
   unavailable.
-- Decide report retention/deletion and backup policies, and choose the
-  authoritative artifact store (PostgreSQL, filesystem, or a defined
-  recoverable combination).
-- Define asynchronous run retry/idempotency and duplicate-run behavior.
-- Confirm report scheduling ownership and execution model for Monday
-  09:00 `Asia/Kolkata`, including timezone changes, service startup, and
-  missed-run behavior.
+- **Approved for v1:** PostgreSQL is authoritative, Markdown/`.eml` files are
+  derived, and report/run/source records and their child content are retained
+  for 12 months from run completion before deletion. The application does not
+  automate backups;
+  operators may use `pg_dump`/restore and must secure and expire dumps in
+  line with the same retention policy. Run deletion cascades to sources and
+  its report; report deletion cascades to its child records.
+- **Approved for v1:** Do not automatically retry transient Jira/Confluence
+  fetch failures; fail the run and require a manual rerun. A KeepAlive macOS
+  LaunchAgent starts the app at user login; a separate scheduled LaunchAgent
+  triggers the local API. Retire the legacy Python generator schedule. Use
+  one worker in the Express process;
+  on startup, mark leftover queued/running runs from a prior process as failed
+  without resuming them. Only one active run is allowed per reporting period;
+  reject another submission as a conflict. Do not automatically catch up a
+  missed/delayed trigger; log a sanitized miss and require a manual rerun.
+- Verify service readiness and timezone behavior for the Monday 09:00
+  `Asia/Kolkata` trigger; the KeepAlive app service and separate schedule
+  LaunchAgent are the approved startup model.
 
 ### Milestone M0 — Architecture and access gates accepted
 
@@ -100,7 +115,8 @@ contract before building feature behavior.
    error redaction, database readiness, and migration up/down or clean
    initialization. Database migration tests must also cover period/state
    constraints, uniqueness/foreign keys, unavailable-versus-zero metrics,
-   failed-run/report consistency, and approved retention/retry behavior.
+   failed-run/report consistency, 12-month retention cleanup, and approved
+   retry behavior.
 
 ### Milestone M1 — Backend foundation operational
 
@@ -294,11 +310,14 @@ transition safely from the Python implementation.
 - Finalize a local Docker Compose deployment for the frontend/backend/
   PostgreSQL components with safe ports, persistent database volume,
   health/readiness checks, and documented secret mounting.
-- Decide and implement the scheduler mechanism so reports target Monday
-  09:00 `Asia/Kolkata` regardless of machine display timezone. Define missed
-  run behavior and verify on the target Mac.
+- Implement a KeepAlive macOS LaunchAgent for the app service and a separate
+  scheduled LaunchAgent trigger so reports target Monday 09:00 `Asia/Kolkata`
+  regardless of machine display timezone. Verify on the target Mac that
+  missed/delayed triggers are logged and do not run catch-up reports.
 - Add startup/recovery instructions, database backup and retention procedures,
-  and operator guidance consistent with M0 decisions.
+  and operator guidance consistent with M0 decisions. Retention must enforce
+  the approved 12-month period; document user-managed `pg_dump`/restore,
+  backup security, and expiry (without automated backups).
 - Run a successful manual report before enabling the schedule.
 - Define a cutover checklist: stop/disable the Python LaunchAgent, ensure only
   one generator owns each reporting window, preserve required legacy reports,

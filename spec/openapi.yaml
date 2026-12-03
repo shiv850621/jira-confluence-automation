@@ -5,13 +5,15 @@ info:
   description: |
     Same-origin application API for the local React/Express application.
     This contract describes application endpoints only, not Atlassian APIs.
-    The application must not be exposed remotely until the access-control
-    decision in T-004 is implemented. Authentication and authorization are
-    intentionally unspecified here pending T-004.
+    V1 is localhost-only for one local user: bind the backend to 127.0.0.1,
+    accept same-origin requests only, reject non-loopback Host/Origin values,
+    and do not enable CORS, login, or cookie sessions. Atlassian credentials
+    are supplied through ignored local environment configuration, never the
+    browser. Remote exposure requires a separately reviewed design.
 
-    Duplicate active-run and retry/idempotency behavior is pending T-007.
-    A 409 response is reserved for a conflict only after that policy is
-    approved; clients must not assume a retry is safe based only on a timeout.
+    Automatic source retries are disabled. A transient source failure fails
+    the run; a manual rerun creates a new run. Only one active run is allowed
+    per reporting period; another submission for that period receives 409.
 servers:
   - url: /api/v1
     description: Same-origin local application API
@@ -94,9 +96,12 @@ paths:
         inclusive and its end is exclusive. This operation never sends email,
         opens a mail client, or mutates Jira or Confluence.
 
-        Duplicate submission and idempotency behavior is pending T-007.
-        Authentication and authorization are pending T-004; remote exposure
-        is prohibited until those controls are decided and implemented.
+        Only one run may be queued or running for a reporting period. A
+        submission for a period with an active run receives 409. Once a run
+        reaches a terminal state, a manual rerun may create a new run.
+        Automatic retries are disabled; a transient source failure fails the
+        run. Requests are served only by the localhost-only, same-origin
+        application boundary described above.
       requestBody:
         required: false
         content:
@@ -404,7 +409,7 @@ components:
               source: null
               requestId: opaque-correlation-id
     Conflict:
-      description: Reserved for an approved duplicate-active-run conflict; exact behavior is pending T-007.
+      description: A run for the same reporting period is already queued or running.
       content:
         application/json:
           schema:
