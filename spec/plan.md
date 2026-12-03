@@ -83,7 +83,8 @@ contract before building feature behavior.
    local volumes, and non-production development credentials.
 3. Add database migration tooling and the initial schema for `report_runs`,
    `reports`, `report_metrics`, `report_highlights`, `report_context_pages`,
-   and `report_sources`, following section 12 of the specification.
+   and `report_sources`, following section 12 of the specification and
+   `spec/data-model.md`.
 4. Add database constraints, indexes, foreign-key deletion rules, validation
    for JSON payload shapes, period invariants, and a distinct assessment
    completeness state. Do not persist an overall RAG color in v1. Enforce
@@ -97,7 +98,9 @@ contract before building feature behavior.
    later failure is available from the run resource.
 7. Add backend tests for route shapes, invalid input, not-found behavior,
    error redaction, database readiness, and migration up/down or clean
-   initialization.
+   initialization. Database migration tests must also cover period/state
+   constraints, uniqueness/foreign keys, unavailable-versus-zero metrics,
+   failed-run/report consistency, and approved retention/retry behavior.
 
 ### Milestone M1 — Backend foundation operational
 

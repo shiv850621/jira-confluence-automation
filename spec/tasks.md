@@ -24,7 +24,7 @@
 |---|---|---|---|---|---|
 | T-001 | P1 | Low | Low / High | Done | None |
 | T-002 | P1 | Medium | Medium / High | Done | T-001 |
-| T-003 | P1 | Medium | Medium / High | Not started | T-001 |
+| T-003 | P1 | Medium | Medium / High | Done | T-001, T-002 |
 | T-004 | P1 | High | High / High | Blocked on owner decisions | T-001 |
 | T-005 | P1 | Medium | Medium / High | Blocked on owner decisions | T-001 |
 | T-006 | P1 | High | High / High | Blocked on owner decisions | T-001, T-004 |
@@ -79,12 +79,22 @@
 
 - **Scope:** Reconcile the entities in specification section 12 with the
   canonical states from T-001/T-002; document keys, relations, constraints,
-  indexes, retention implications, and transaction boundaries.
+  indexes, retention implications, and transaction boundaries in
+  `spec/data-model.md`. Keep T-005 storage/retention and T-007 retry policy as
+  explicit gates.
 - **Risk / gain:** Medium risk; high gain by avoiding a costly schema/API
   mismatch.
 - **Acceptance checks:** Every persisted field has a purpose and lifecycle;
   unavailable values are distinct from zero; failed runs cannot appear to
-  have complete reports; migrations can be tested on PostgreSQL 15.
+  have complete reports; migration acceptance includes PostgreSQL 15 clean
+  initialization, invariant/constraint tests, and rollback/reinitialization.
+  T-003 does not implement SQL migrations.
+- **Completion:** Added `spec/data-model.md`, aligned specification section 12
+  and Phase 1 migration checks, and corrected the dependency on T-002.
+  Cross-document links, lifecycle enums against `openapi.yaml`, T-005/T-007
+  gates, PostgreSQL 15 acceptance criteria, and whitespace were checked.
+  No SQL migration or live database was available or changed; implementation
+  remains T-008.
 
 ### T-004 — Approve deployment, access-control, and secret-handling model
 

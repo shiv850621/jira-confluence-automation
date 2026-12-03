@@ -526,6 +526,12 @@ reproduce the saved artifacts. Use PostgreSQL 15 migrations. Do not persist
 raw Jira issue payloads, complete issue histories, credentials, authorization
 headers, or unnecessary personal data.
 
+The logical entity model, field purposes/lifecycles, relationship diagram,
+integrity rules, index candidates, and migration acceptance criteria are
+defined in [`data-model.md`](./data-model.md). That document and this section
+must remain aligned with the API schemas in [`openapi.yaml`](./openapi.yaml).
+The table definitions below summarize the canonical persisted shape.
+
 ### Entities
 
 #### `report_runs`
@@ -542,6 +548,11 @@ One row per requested or scheduled generation.
 - `error_code TEXT NULL`
 - `error_message TEXT NULL` (sanitized, no secrets/upstream bodies)
 - `request_id TEXT NULL` for correlation
+
+Require `period_end > period_start`. Run transitions are `queued` → `running`
+→ `succeeded` or `failed`; terminal timestamps and error fields must agree
+with the state. Enforce the transition and timestamp invariants at the
+database/service boundary and test them.
 
 #### `reports`
 
@@ -566,7 +577,7 @@ One row per metric in a report, with value and availability recorded
 separately so unavailable is never confused with zero.
 
 - `id UUID PRIMARY KEY`
-- `report_id UUID NOT NULL REFERENCES reports(id) ON DELETE CASCADE`
+- `report_id UUID NOT NULL REFERENCES reports(id)`
 - `metric_key TEXT NOT NULL`
 - `value JSONB NULL` (aggregate scalar or bucket counts only)
 - `unit TEXT NULL`
@@ -579,13 +590,17 @@ separately so unavailable is never confused with zero.
 - `limitation TEXT NULL`
 - Unique constraint on (`report_id`, `metric_key`)
 
+An unavailable or not-applicable metric is not a measured zero. Available
+point-in-time values require `as_of_at`; interval aggregates and unavailable
+values have no point-in-time timestamp.
+
 #### `report_highlights`
 
 Only risk/blocker items explicitly selected for the report. Do not use this
 table as a general issue mirror.
 
 - `id UUID PRIMARY KEY`
-- `report_id UUID NOT NULL REFERENCES reports(id) ON DELETE CASCADE`
+- `report_id UUID NOT NULL REFERENCES reports(id)`
 - `issue_key TEXT NOT NULL`
 - `summary TEXT NOT NULL`
 - `owner_display_name TEXT NULL`
@@ -599,20 +614,20 @@ table as a general issue mirror.
 The limited Confluence context included in a report.
 
 - `id UUID PRIMARY KEY`
-- `report_id UUID NOT NULL REFERENCES reports(id) ON DELETE CASCADE`
+- `report_id UUID NOT NULL REFERENCES reports(id)`
 - `page_id TEXT NULL`
 - `title TEXT NOT NULL`
 - `page_url TEXT NOT NULL`
 - `last_updated_at TIMESTAMPTZ NULL`
 - `excerpt TEXT NOT NULL` (bounded by configured character limit)
-- `position INTEGER NOT NULL`
+- `position INTEGER NOT NULL` (non-negative; unique within a report)
 
 #### `report_sources`
 
 Sanitized source-fetch outcome for each run.
 
 - `id UUID PRIMARY KEY`
-- `run_id UUID NOT NULL REFERENCES report_runs(id) ON DELETE CASCADE`
+- `run_id UUID NOT NULL REFERENCES report_runs(id)`
 - `source TEXT NOT NULL` constrained to `jira` or `confluence`
 - `status TEXT NOT NULL` constrained to `succeeded`, `failed`, or
   `unavailable`
@@ -622,6 +637,15 @@ Sanitized source-fetch outcome for each run.
 - Unique constraint on (`run_id`, `source`)
 
 ### Data lifecycle and constraints
+
+At generation commit, a failed run must not have a report; successful report
+content, required-source outcomes, and child records become visible together.
+Use database constraints for local row invariants and a transaction or
+service-level invariant—with integration tests—for cross-table/state
+consistency. Exact deletion/cascade behavior, retention, artifact authority,
+and retry-attempt history remain gated on T-005/T-007; do not infer them from
+the current schema. Foreign-key delete actions must be selected when T-005
+approves the retention and recovery policy.
 
 - Store settings such as URLs, issue-type mappings, recipients, SLA
   definitions, age buckets, and confirmed risk-signal mappings in
@@ -635,10 +659,11 @@ Sanitized source-fetch outcome for each run.
   corresponding safe local files; ensure both representations are tied to the
   same report ID and reporting period.
 - Use parameterized queries, database constraints, and transactional writes.
-  A report, metrics, highlights, context pages, and successful source records
-  become visible together only when required-source processing succeeds.
-- Failed run metadata may be persisted for diagnosis, but must be sanitized
-  and must not be represented as a report.
+  A successful report, its metrics/highlights/context, successful source
+  outcomes, and succeeded run state become visible together only when
+  required-source processing succeeds.
+- Failed run/source metadata may be persisted for diagnosis, but must be
+  sanitized and must not be represented as a report.
 - Apply least-privilege database access and avoid logging stored report bodies.
 - Define and approve retention/deletion periods for report content and
   highlighted owner data before production use; the policy remains an open
