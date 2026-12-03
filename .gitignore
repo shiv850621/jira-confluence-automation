@@ -1,3 +1,13 @@
 .env
 reports/
 __pycache__/
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+.vite/
+**/.env
+infra/.env
+backend/.env
+*.tsbuildinfo
